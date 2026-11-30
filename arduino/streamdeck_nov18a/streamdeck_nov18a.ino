@@ -1,39 +1,88 @@
+#include <Arduino.h>
+#include <BleKeyboard.h>
 
-const int pinoLed = LED_BUILTIN;
+const int QUANTIDADE_BOTOES = 10;
 
-const int f13 = 2;
-const int f14 = 3;
-const int f15 = 4;
+int pinos[QUANTIDADE_BOTOES] = {4, 13, 14, 16, 17, 18, 19, 21, 22, 23};
+
+// Exemplo: cada botão envia Ctrl + Shift + (F1 a F10)
+uint8_t teclasAlvo[QUANTIDADE_BOTOES] = {
+  KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5,
+  KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10
+};
+
+int ultimoEstado[QUANTIDADE_BOTOES] = {
+  HIGH, HIGH, HIGH, HIGH, HIGH,
+  HIGH, HIGH, HIGH, HIGH, HIGH
+};
+
+bool jaEstavaConectado = false;
+
+BleKeyboard bleKeyboard("Stream Deck do Alberto", "Feito na Gambiarra", 100);
 
 void setup() {
-  pinMode(pinoLed, OUTPUT);
+  Serial.begin(115200);
+  delay(300);
+  Serial.println("Iniciando Stream Deck...");
 
-  pinMode(f13, INPUT_PULLUP);
-  pinMode(f14, INPUT_PULLUP);
-  pinMode(f15, INPUT_PULLUP);
+  for (int i = 0; i < QUANTIDADE_BOTOES; i++) {
+    pinMode(pinos[i], INPUT_PULLUP);
+  }
 
-  Serial.begin(9600);
+  bleKeyboard.begin();
+  Serial.println("Bluetooth iniciado. Aguardando conexao...");
 }
 
 void loop() {
-  pressionarBotao(f13, "F13");
-  pressionarBotao(f14, "F14");
-  pressionarBotao(f15, "F15");
-}
+  bool estaConectado = bleKeyboard.isConnected();
 
-void pressionarBotao(int pino, const char* comando) {
+  if (estaConectado && !jaEstavaConectado) {
+    Serial.println("BLE conectado!");
+    jaEstavaConectado = true;
+  }
 
-  if (digitalRead(pino) == LOW) {
+  if (!estaConectado && jaEstavaConectado) {
+    Serial.println("BLE desconectado!");
+    jaEstavaConectado = false;
+  }
 
-    digitalWrite(pinoLed, HIGH);
+  for (int i = 0; i < QUANTIDADE_BOTOES; i++) {
+    int pinoAtual = pinos[i];
+    uint8_t teclaAtual = teclasAlvo[i];
+    int estadoAtual = digitalRead(pinoAtual);
 
-    Serial.println(comando);
+    if (estadoAtual != ultimoEstado[i]) {
+      delay(25);
+      estadoAtual = digitalRead(pinoAtual);
 
-    while (digitalRead(pino) == LOW) {
-      delay(10);
+      if (estadoAtual != ultimoEstado[i]) {
+        if (estadoAtual == LOW) {
+          Serial.print("Pressionou pino ");
+          Serial.println(pinoAtual);
+
+          if (estaConectado) {
+            bleKeyboard.press(KEY_LEFT_CTRL);
+            bleKeyboard.press(KEY_LEFT_SHIFT);
+            bleKeyboard.press(KEY_LEFT_ALT);
+            bleKeyboard.press(teclaAtual);
+            Serial.println("Enviou Ctrl + Shift + tecla");
+          } else {
+            Serial.println("Nao enviou: BLE nao conectado");
+          }
+        }
+
+        if (estadoAtual == HIGH) {
+          Serial.print("Soltou pino ");
+          Serial.println(pinoAtual);
+
+          if (estaConectado) {
+            bleKeyboard.releaseAll();
+            Serial.println("Liberou teclas (releaseAll)");
+          }
+        }
+
+        ultimoEstado[i] = estadoAtual;
+      }
     }
-
-    digitalWrite(pinoLed, LOW);
-    delay(50);
   }
 }
